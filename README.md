@@ -8,7 +8,7 @@ automatically replaced when they stop responding to heartbeats.
 > **New: [AgentHive](agenthive/README.md)** puts this hash ring to real use: a town
 > of AI agents whose memories live on Kubernetes pods picked by the ring, with
 > live hand-offs, crash recovery from snapshots, autoscaling and a dashboard to
-> watch it all.
+> watch it all. See [AgentHive](#agenthive-the-ring-holding-real-state) below.
 
 ## Features
 
@@ -20,6 +20,8 @@ automatically replaced when they stop responding to heartbeats.
 - Pluggable hash functions, with an analysis comparing how evenly each spreads load
 - Browser dashboard for testing and demos: live hash ring, traffic split, crash recovery
 - 35 unit and API tests that run without Docker
+- **AgentHive**: the same ring keyed by agent ID, holding live state on
+  Kubernetes pods (FastAPI, Redis, Docker, kind, HPA, Prometheus metrics)
 
 ## How it works
 
@@ -64,6 +66,15 @@ tests/             pytest suite (no Docker needed)
 analysis/
   simulate.py      offline load distribution experiments + charts
   load_test.py     fire real requests at a running balancer
+agenthive/         AgentHive: stateful agents placed by the hash ring
+  ring.py          wraps lb/hash_ring.py, keyed by agent ID
+  router.py        routing, reconciler, dashboard API and WebSocket
+  hive.py          a hive pod: runs its agents, snapshots them to Redis
+  reconcile.py     decides hand-off, restore or drop for each agent
+  membership.py    pods as local processes, Docker containers or Kubernetes pods
+  static/          the AgentHive dashboard
+  k8s/             manifests for kind (StatefulSet, router, Redis, HPA, add-ons)
+  tests/           cluster and unit tests (in-process, fakeredis)
 Dockerfile         image for the load balancer
 docker-compose.yml
 ```
@@ -119,6 +130,40 @@ What you can do from it:
 
 The dashboard only uses a few extra JSON endpoints (`/api/state`,
 `/api/send`, `/api/crash`, `/api/mode`), documented in `lb/dashboard.py`.
+
+## AgentHive: the ring holding real state
+
+The load balancer above hashes a *random* request ID, so it never matters
+which replica answers. [AgentHive](agenthive/README.md) hashes a *stable* key,
+an agent's ID, and the pod that owns the key keeps that agent's memories in
+RAM. This is where consistent hashing pays off: when pods join or leave, only
+about 1/N of the agents have to move, instead of most of them with
+`hash(id) % N`.
+
+- A town of agents walks, talks and forms friendships, colored on the map by
+  the pod that holds them.
+- **Add** a pod and agents are handed over live. **Drain** one and nothing is
+  forgotten. **Crash** one and its agents come back from Redis snapshots,
+  missing a few seconds of memory.
+- Runs as local processes, with Docker Compose, or on a
+  [kind](https://kind.sigs.k8s.io/) Kubernetes cluster with a StatefulSet,
+  `preStop` drain hooks, a PodDisruptionBudget and CPU autoscaling.
+
+Quick start (needs Redis on `localhost:6379`):
+
+```bash
+pip install -r requirements-dev.txt
+python -m agenthive.router        # dashboard on http://localhost:8080
+```
+
+Kubernetes:
+
+```bash
+cd agenthive && make kind-up      # needs Docker, kind and kubectl
+```
+
+The full guide, architecture and API are in
+[agenthive/README.md](agenthive/README.md).
 
 ## API
 
@@ -216,8 +261,10 @@ To measure a live deployment instead: `python analysis/load_test.py`.
 python -m pytest -v
 ```
 
-The API tests swap Docker for a fake backend, so they run anywhere in well
-under a second.
+This runs all 53 tests: 35 for the load balancer and 18 for AgentHive. The
+API tests swap Docker for a fake backend, and the AgentHive tests run a whole
+cluster in one process with an in-memory Redis, so everything runs anywhere in
+a few seconds. Use `python -m pytest tests` for the load balancer only.
 
 ## Things I learned / possible next steps
 
@@ -227,3 +274,5 @@ under a second.
   balancer now converts SIGTERM into a normal exit to clean up its replicas.
 - Next: retry a request on another replica when one fails mid-request, and
   run the balancer behind a production WSGI server such as gunicorn.
+- AgentHive already does the retry part: routed requests wait during a
+  rebalance and retry on the new owner, and it runs under uvicorn.
