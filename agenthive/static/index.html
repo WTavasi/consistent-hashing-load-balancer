@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentHive</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3l11 6.5v13L16 29 5 22.5v-13z' fill='%23E8740C'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Pod colors follow the original load balancer dashboard (fiber-optic cable code).
+     Pod names are always printed next to their color, so color is never the only cue. */
+  :root {
+    --page: #E9E6DF; --panel: #FBFAF7; --line: #DAD5CB; --ink: #1F1B16; --ink-2: #554E44; --ink-3: #8A8277;
+    --track: #EFECE5; --ground: #F3EFE6; --place: #E7E1D3; --place-line: #D3CAB6;
+    --button: #1F1B16; --button-ink: #FBFAF7; --focus: #2A6FD6; --orphan: #A39C91; --danger: #C2362F;
+    --s0: #2A6FD6; --s1: #E8740C; --s2: #0F8C7A; --s3: #9E5418; --s4: #A0479A; --s5: #C29200; --s6: #D63649; --s7: #1596B0;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #14120F; --panel: #1D1A16; --line: #34302A; --ink: #EDE8DF; --ink-2: #B5AC9F; --ink-3: #857C70;
+      --track: #2A2621; --ground: #1A1714; --place: #27231E; --place-line: #3A342C;
+      --button: #EDE8DF; --button-ink: #1D1A16; --focus: #5B93F0; --orphan: #6B645A; --danger: #E5675F;
+      --s0: #5B93F0; --s1: #F08A2C; --s2: #24A892; --s3: #C07A44; --s4: #C070C0; --s5: #D2A520; --s6: #E8508A; --s7: #2AA0B8;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 400 15px/1.5 "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  h1, h2, .cond { font-family: "Barlow Condensed", "Barlow", system-ui, sans-serif; font-weight: 600; letter-spacing: .01em; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); margin: 0; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+           color: var(--ink); padding: 5px 12px; }
+  button:hover { border-color: var(--ink-3); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  button.primary { background: var(--button); color: var(--button-ink); border-color: var(--button); font-weight: 500; }
+  button.danger { color: var(--danger); }
+  button.small { padding: 2px 9px; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  header { display: flex; align-items: center; gap: 18px; padding: 16px 24px 4px; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo svg { width: 30px; height: 30px; }
+  .logo h1 { font-size: 28px; margin: 0; line-height: 1; }
+  .tagline { color: var(--ink-2); max-width: 520px; font-size: 14px; line-height: 1.35; }
+  .header-stats { margin-left: auto; display: flex; gap: 18px; align-items: center; }
+  .hstat { text-align: right; }
+  .hstat b { display: block; font: 600 22px/1 "Barlow Condensed", sans-serif; }
+  .hstat span { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; }
+  .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2);
+          border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; background: var(--panel); }
+  .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--orphan); }
+  .conn.live i { background: #2BA84A; box-shadow: 0 0 0 3px rgba(43,168,74,.18); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(330px, 1fr); align-items: start; gap: 16px; padding: 12px 24px 24px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .card-head .hint { color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  #map-wrap { position: relative; }
+  #map { width: 100%; aspect-ratio: 64 / 40; display: block; border-radius: 10px; background: var(--ground); cursor: crosshair; }
+  #tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--panel); font-size: 13px;
+         padding: 4px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -130%); display: none; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+
+  #ring { width: 100%; max-width: 330px; display: block; margin: 0 auto; }
+  .ring-caption { text-align: center; color: var(--ink-3); font-size: 13px; margin-top: 4px; }
+
+  .pods { display: flex; flex-direction: column; gap: 6px; }
+  .pod { display: grid; grid-template-columns: 12px 74px 1fr auto; gap: 10px; align-items: center; padding: 6px 2px;
+         border-bottom: 1px dashed var(--line); }
+  .pod:last-child { border-bottom: 0; }
+  .pod .name { font-weight: 600; }
+  .pod .status { font-size: 12px; color: var(--ink-3); }
+  .pod .bar { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; position: relative; }
+  .pod .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transition: width .5s; }
+  .pod .count { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+  .pod .actions { display: flex; gap: 6px; }
+  .pod.down .name { color: var(--ink-3); text-decoration: line-through; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+  .bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; }
+  .compare { display: grid; gap: 10px; margin: 6px 0 14px; }
+  .cmp-row { display: grid; grid-template-columns: 140px 1fr 92px; gap: 10px; align-items: center; font-size: 14px; }
+  .cmp-row .track { height: 16px; background: var(--track); border-radius: 5px; overflow: hidden; }
+  .cmp-row .track i { display: block; height: 100%; border-radius: 5px; transition: width .6s; }
+  .cmp-row b { text-align: right; }
+  .rebalance-title { font-size: 17px; margin: 0 0 2px; }
+  .muted { color: var(--ink-3); font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: var(--track); border-radius: 10px; padding: 8px 10px; }
+  .stat b { display: block; font: 600 22px/1.1 "Barlow Condensed", sans-serif; }
+  .stat span { font-size: 12px; color: var(--ink-2); }
+
+  .tabs { display: flex; gap: 4px; margin-left: auto; }
+  .tabs button { padding: 2px 10px; font-size: 13px; border-radius: 99px; }
+  .tabs button[aria-pressed="true"] { background: var(--button); color: var(--button-ink); border-color: var(--button); }
+  #feed { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; font-size: 14px; }
+  #feed li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--track); }
+  #feed li .ic { text-align: center; }
+  #feed li time { color: var(--ink-3); font-size: 12px; }
+  #feed li.rebalance, #feed li.crash, #feed li.amnesia { font-weight: 500; }
+  #feed .podtag { font-size: 12px; border-radius: 4px; padding: 0 5px; color: #fff; margin-right: 4px; white-space: nowrap; }
+  #feed .cross { font-size: 11px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+  /* Inspector drawer */
+  #inspector { position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 100vw); background: var(--panel);
+               border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0,0,0,.12); transform: translateX(105%);
+               transition: transform .25s ease; overflow-y: auto; padding: 18px 20px 30px; z-index: 10; }
+  #inspector.open { transform: none; }
+  .ins-head { display: flex; gap: 12px; align-items: center; }
+  .ins-head .avatar { font-size: 34px; width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; background: var(--track); }
+  .ins-head h3 { margin: 0; font: 600 24px/1.1 "Barlow Condensed", sans-serif; }
+  .ins-head p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+  .ins-close { margin-left: auto; align-self: flex-start; }
+  .ins-section { margin-top: 18px; }
+  .ins-section h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+  .where { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  .pill { border-radius: 99px; padding: 1px 10px; color: #fff; font-weight: 500; font-size: 13px; }
+  .needs { display: grid; grid-template-columns: 80px 1fr 34px; gap: 4px 10px; align-items: center; font-size: 13px; }
+  .needs .track { height: 7px; background: var(--track); border-radius: 4px; overflow: hidden; }
+  .needs .track i { display: block; height: 100%; background: var(--ink-2); }
+  .homes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; }
+  .homes .arrow { color: var(--ink-3); }
+  .homes .how { color: var(--ink-3); font-size: 11px; display: block; text-align: center; }
+  .memories { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+  .memories li { padding: 6px 0; border-bottom: 1px solid var(--track); }
+  .memories .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-right: 6px; }
+  .memories li.amnesia { color: var(--danger); }
+  .friends { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+  .friends span { background: var(--track); border-radius: 6px; padding: 1px 8px; }
+  .talk { display: flex; gap: 8px; }
+  .talk input { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--page); color: var(--ink); }
+  .reply { margin-top: 8px; background: var(--track); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  .reply small { display: block; color: var(--ink-3); margin-top: 4px; }
+
+  @media (max-width: 1000px) {
+    main, .bottom { grid-template-columns: 1fr; }
+    .header-stats { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l11 6.5v13L16 29 5 22.5v-13z" fill="var(--s1)"/><path d="M16 10l5.2 3v6L16 22l-5.2-3v-6z" fill="var(--panel)"/></svg>
+    <h1>AgentHive</h1>
+  </div>
+  <div class="tagline">A town of agents whose memories live in the RAM of whichever pod the consistent hash ring picks. Add, drain or crash pods and watch who moves.</div>
+  <div class="header-stats">
+    <div class="hstat"><b id="h-agents">–</b><span>agents</span></div>
+    <div class="hstat"><b id="h-pods">–</b><span>pods on ring</span></div>
+    <div class="hstat"><b id="h-cross">–</b><span>cross-pod chats</span></div>
+    <span class="conn" id="conn"><i></i><span>connecting…</span></span>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="card-head">
+      <h2>Town</h2>
+      <div class="legend" id="legend"></div>
+      <span class="hint">Dot color = the pod holding that agent's memory. Click a dot to look inside.</span>
+    </div>
+    <div id="map-wrap"><canvas id="map" aria-label="Town map with agents"></canvas><div id="tip"></div></div>
+  </section>
+
+  <div class="side">
+    <section class="card">
+      <div class="card-head"><h2>Hash ring</h2><span class="hint" id="ring-hint"></span></div>
+      <svg id="ring" viewBox="-170 -170 340 340" role="img" aria-label="Consistent hash ring"></svg>
+      <div class="ring-caption">Colored arcs: the slots each pod serves. Inner dots: agents at their hashed slot.</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Pods</h2><span class="hint" id="provider"></span></div>
+      <div class="pods" id="pods"></div>
+      <div class="controls">
+        <button class="primary" id="add-pod">+ Add pod</button>
+        <button id="spawn">+10 agents</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="bottom">
+    <section class="card">
+      <div class="card-head"><h2>Last rebalance</h2></div>
+      <div id="rebalance"><p class="muted">Add, drain or crash a pod to see how many agents have to move.</p></div>
+      <div class="stats">
+        <div class="stat"><b id="c-handoffs">0</b><span>live hand-offs</span></div>
+        <div class="stat"><b id="c-restores">0</b><span>restored from snapshot</span></div>
+        <div class="stat"><b id="c-lost">0</b><span>ticks of memory lost</span></div>
+        <div class="stat"><b id="c-msgs">0</b><span>agent messages routed</span></div>
+        <div class="stat"><b id="c-visitors">0</b><span>visitor chats</span></div>
+        <div class="stat"><b id="c-rebal">0</b><span>ring changes</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>Activity</h2>
+        <div class="tabs" role="group" aria-label="Filter activity">
+          <button data-filter="all" aria-pressed="false">All</button>
+          <button data-filter="talk" aria-pressed="true">Conversations</button>
+          <button data-filter="system" aria-pressed="false">Ring &amp; pods</button>
+        </div>
+      </div>
+      <ul id="feed"></ul>
+    </section>
+  </div>
+</main>
+
+<aside id="inspector" aria-label="Agent inspector"></aside>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = {
+  town: null, ring: null, roster: {}, pods: [], agents: {}, prev: {}, shown: {}, events: [],
+  selected: null, filter: "talk", lines: [], bubbles: [], ripples: [], lastFrameAt: 0, provider: "",
+};
+const ICON = { chat: "💬", visitor: "🙋", rebalance: "⚖️", amnesia: "🌀", birth: "🐣", pod: "🛰️",
+               crash: "💥", fenced: "🚧", walk: "🚶", system: "⚙️" };
+const TALK = new Set(["chat", "visitor"]);
+const PROVIDERS = { local: "local processes", docker: "Docker containers", k8s: "Kubernetes StatefulSet", fake: "test" };
+
+// ---------- colors ----------
+let palette = [];
+function readPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  palette = Array.from({ length: 8 }, (_, i) => cs.getPropertyValue(`--s${i}`).trim());
+  state.css = Object.fromEntries(["ground", "place", "place-line", "ink", "ink-2", "ink-3", "panel", "orphan", "track"]
+    .map((k) => [k, cs.getPropertyValue(`--${k}`).trim()]));
+}
+readPalette();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readPalette(); drawRing(); });
+const ordinal = (name) => { const m = /(\d+)$/.exec(name || ""); return m ? +m[1] : 0; };
+const podColor = (name) => palette[ordinal(name) % palette.length];
+const onRing = (pod) => state.ring && state.ring.nodes.includes(pod);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- websocket ----------
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { $("conn").classList.add("live"); $("conn").lastChild.textContent = "live"; };
+  ws.onclose = () => {
+    $("conn").classList.remove("live"); $("conn").lastChild.textContent = "reconnecting…";
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = (m) => handle(JSON.parse(m.data));
+}
+function handle(msg) {
+  switch (msg.type) {
+    case "hello":
+      state.town = msg.town; state.ring = msg.ring; state.roster = msg.roster; state.provider = msg.provider;
+      state.events = []; $("feed").innerHTML = "";
+      msg.events.forEach((e) => addEvent(e, false));
+      applyState(msg); drawRing(); resize(); break;
+    case "frame": applyFrame(msg.agents); break;
+    case "state": applyState(msg); break;
+    case "ring": state.ring = msg; drawRing(); break;
+    case "roster": state.roster = msg.agents; drawRing(); break;
+    case "event": addEvent(msg.event, true); break;
+  }
+}
+
+// ---------- frames and animation ----------
+function applyFrame(agents) {
+  const now = performance.now();
+  for (const [id, a] of Object.entries(agents)) {
+    const old = state.agents[id];
+    if (old && old[2] !== a[2] && onRing(a[2])) {
+      state.ripples.push({ id, color: podColor(a[2]), t: now });
+    }
+    state.prev[id] = state.shown[id] ? [...state.shown[id]] : [a[0], a[1]];
+  }
+  state.agents = agents;
+  state.lastFrameAt = now;
+  if (state.ring) drawRingAgents();
+}
+
+const canvas = $("map"), ctx = canvas.getContext("2d");
+let scale = 10;
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scale = r.width / (state.town ? state.town.width : 64);
+}
+window.addEventListener("resize", resize);
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function draw(now) {
+  requestAnimationFrame(draw);
+  if (!state.town) return;
+  const c = state.css, W = canvas.width / (window.devicePixelRatio || 1), H = canvas.height / (window.devicePixelRatio || 1);
+  ctx.clearRect(0, 0, W, H);
+  // places
+  for (const p of state.town.places) {
+    roundRect(p.x * scale, p.y * scale, p.w * scale, p.h * scale, 10);
+    ctx.fillStyle = c.place; ctx.fill(); ctx.strokeStyle = c["place-line"]; ctx.lineWidth = 1; ctx.stroke();
+    ctx.font = `${Math.max(14, scale * 1.6)}px system-ui`; ctx.textBaseline = "top"; ctx.fillStyle = c.ink;
+    ctx.fillText(p.emoji, p.x * scale + 8, p.y * scale + 6);
+    ctx.font = `600 ${Math.max(11, scale * 0.95)}px "Barlow Condensed", system-ui`; ctx.fillStyle = c["ink-2"];
+    ctx.fillText(p.name.toUpperCase(), p.x * scale + 8 + Math.max(18, scale * 2), p.y * scale + 9);
+  }
+  // interpolated agent positions (frames arrive every 0.5 s)
+  const k = Math.min(1, (now - state.lastFrameAt) / 500);
+  for (const [id, a] of Object.entries(state.agents)) {
+    const p = state.prev[id] || [a[0], a[1]];
+    state.shown[id] = [p[0] + (a[0] - p[0]) * k, p[1] + (a[1] - p[1]) * k];
+  }
+  // conversation lines
+  state.lines = state.lines.filter((l) => now - l.t < 1800);
+  for (const l of state.lines) {
+    const s = state.shown[l.src], d = state.shown[l.dst];
+    if (!s || !d) continue;
+    ctx.globalAlpha = 1 - (now - l.t) / 1800;
+    ctx.setLineDash(l.cross ? [5, 4] : []); ctx.lineWidth = 2; ctx.strokeStyle = c["ink-2"];
+    ctx.beginPath(); ctx.moveTo(s[0] * scale, s[1] * scale); ctx.lineTo(d[0] * scale, d[1] * scale); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  // ripples where an agent changed pods
+  state.ripples = state.ripples.filter((r) => now - r.t < 1400);
+  for (const r of state.ripples) {
+    const s = state.shown[r.id]; if (!s) continue;
+    const f = (now - r.t) / 1400;
+    ctx.globalAlpha = 1 - f; ctx.strokeStyle = r.color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(s[0] * scale, s[1] * scale, 6 + f * 26, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // agents
+  const rad = Math.max(4, scale * 0.42);
+  for (const [id, a] of Object.entries(state.agents)) {
+    const s = state.shown[id]; const orphan = !onRing(a[2]);
+    ctx.beginPath(); ctx.arc(s[0] * scale, s[1] * scale, id === state.selected ? rad * 1.6 : rad, 0, Math.PI * 2);
+    ctx.fillStyle = orphan ? c.orphan : podColor(a[2]); ctx.fill();
+    ctx.lineWidth = id === state.selected ? 3 : 1.5; ctx.strokeStyle = id === state.selected ? c.ink : c.ground; ctx.stroke();
+    if (orphan) { ctx.fillStyle = c.panel; ctx.font = `bold ${rad * 1.4}px system-ui`; ctx.textAlign = "center";
+      ctx.textBaseline = "middle"; ctx.fillText("?", s[0] * scale, s[1] * scale + 1); ctx.textAlign = "start"; }
+  }
+  // speech bubbles
+  state.bubbles = state.bubbles.filter((b) => now - b.t < 3200);
+  ctx.font = `500 ${Math.max(11, scale * 0.85)}px Barlow, system-ui`; ctx.textBaseline = "middle";
+  for (const b of state.bubbles.slice(-4)) {
+    const s = state.shown[b.id]; if (!s) continue;
+    const text = b.text.length > 46 ? b.text.slice(0, 44) + "…" : b.text;
+    const w = ctx.measureText(text).width + 14, h = 22, x = Math.min(Math.max(4, s[0] * scale - w / 2), W - w - 4), y = s[1] * scale - rad - h - 6;
+    ctx.globalAlpha = Math.min(1, (3200 - (now - b.t)) / 500);
+    roundRect(x, y, w, h, 8); ctx.fillStyle = c.panel; ctx.fill(); ctx.strokeStyle = c["ink-3"]; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = c.ink; ctx.fillText(text, x + 7, y + h / 2 + 1); ctx.globalAlpha = 1;
+  }
+}
+requestAnimationFrame(draw);
+
+function agentAt(px, py) {
+  let best = null, bestD = (Math.max(4, scale * 0.42) + 6) ** 2;
+  for (const [id, s] of Object.entries(state.shown)) {
+    if (!state.agents[id]) continue;
+    const d = (s[0] * scale - px) ** 2 + (s[1] * scale - py) ** 2;
+    if (d < bestD) { best = id; bestD = d; }
+  }
+  return best;
+}
+canvas.addEventListener("mousemove", (e) => {
+  const r = canvas.getBoundingClientRect(), id = agentAt(e.clientX - r.left, e.clientY - r.top), tip = $("tip");
+  if (!id) { tip.style.display = "none"; canvas.style.cursor = "crosshair"; return; }
+  const info = state.roster[id] || {}, a = state.agents[id];
+  tip.textContent = `${info.emoji || ""} ${info.name || id} · ${info.role || ""} · ${a[3]} · on ${onRing(a[2]) ? a[2] : a[2] + " (down)"}`;
+  tip.style.left = `${e.clientX - r.left}px`; tip.style.top = `${e.clientY - r.top}px`; tip.style.display = "block";
+  canvas.style.cursor = "pointer";
+});
+canvas.addEventListener("mouseleave", () => { $("tip").style.display = "none"; });
+canvas.addEventListener("click", (e) => {
+  const r = canvas.getBoundingClientRect(), id = agentAt(e.clientX - r.left, e.clientY - r.top);
+  if (id) openInspector(id);
+});
+
+// ---------- ring ----------
+const SVGNS = "http://www.w3.org/2000/svg";
+const R = 128;
+function polar(slot, radius) {
+  const a = (slot / state.ring.slots) * Math.PI * 2 - Math.PI / 2;
+  return [Math.cos(a) * radius, Math.sin(a) * radius];
+}
+function arcPath(start, end, radius) {
+  const [x1, y1] = polar(start, radius), [x2, y2] = polar(end + 1, radius);
+  const large = (end + 1 - start) / state.ring.slots > 0.5 ? 1 : 0;
+  return `M${x1.toFixed(2)},${y1.toFixed(2)} A${radius},${radius} 0 ${large} 1 ${x2.toFixed(2)},${y2.toFixed(2)}`;
+}
+function drawRing() {
+  const svg = $("ring"); if (!state.ring) return;
+  const c = state.css;
+  let html = `<circle r="${R}" fill="none" stroke="${c.track}" stroke-width="20"/>`;
+  for (const [s, e, node] of state.ring.arcs) {
+    html += `<path d="${arcPath(s, e, R)}" fill="none" stroke="${podColor(node)}" stroke-width="20"><title>${esc(node)}: slots ${s}–${e}</title></path>`;
+  }
+  for (const [slot, node] of state.ring.vnodes) {
+    const [x1, y1] = polar(slot, R + 12), [x2, y2] = polar(slot, R + 19);
+    html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${podColor(node)}" stroke-width="2"/>`;
+  }
+  html += `<g id="ring-agents"></g>`;
+  const n = state.ring.nodes.length;
+  html += `<text text-anchor="middle" y="-4" font-family="Barlow Condensed" font-size="30" font-weight="600" fill="${c.ink}">${n} pod${n === 1 ? "" : "s"}</text>`;
+  html += `<text text-anchor="middle" y="18" font-size="12" fill="${c["ink-3"]}">${state.ring.slots} slots · ${state.ring.vnodes.length} virtual nodes</text>`;
+  svg.innerHTML = html;
+  $("ring-hint").textContent = `ring v${state.ring.version}`;
+  drawRingAgents();
+}
+function drawRingAgents() {
+  const g = document.getElementById("ring-agents"); if (!g) return;
+  let html = "";
+  for (const [id, info] of Object.entries(state.roster)) {
+    if (info.slot == null) continue;
+    const a = state.agents[id]; const sel = id === state.selected;
+    const [x, y] = polar(info.slot, sel ? R - 26 : R - 18 - (info.slot % 3) * 5);
+    const color = a && onRing(a[2]) ? podColor(a[2]) : state.css.orphan;
+    if (sel) {
+      const [lx, ly] = polar(info.slot, R + 10);
+      html += `<line x1="0" y1="0" x2="${lx}" y2="${ly}" stroke="${state.css.ink}" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    }
+    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${sel ? 6 : 2.6}" fill="${color}" ${sel ? `stroke="${state.css.ink}" stroke-width="2"` : ""}/>`;
+  }
+  g.innerHTML = html;
+}
+
+// ---------- state: pods, counters, rebalance ----------
+function applyState(s) {
+  state.pods = s.pods; state.provider = s.provider;
+  $("provider").textContent = `pods are ${PROVIDERS[s.provider] || s.provider}`;
+  $("h-agents").textContent = s.agents;
+  $("h-pods").textContent = s.pods.filter((p) => p.on_ring).length;
+  const k = s.counts;
+  $("h-cross").textContent = k.messages ? `${Math.round((100 * k.cross_pod) / k.messages)}%` : "–";
+  $("c-handoffs").textContent = k.handoffs; $("c-restores").textContent = k.restores; $("c-lost").textContent = k.lost_ticks;
+  $("c-msgs").textContent = k.messages; $("c-visitors").textContent = k.visitor_chats; $("c-rebal").textContent = k.rebalances;
+  const maxCount = Math.max(1, ...s.pods.map((p) => p.agents));
+  $("pods").innerHTML = s.pods.map((p) => {
+    const down = !p.on_ring;
+    const status = p.on_ring ? (p.status === "running" ? "on the ring" : p.status) : p.status;
+    return `<div class="pod ${down ? "down" : ""}">
+      <span class="sw" style="background:${podColor(p.name)}"></span>
+      <div><div class="name">${esc(p.name)}</div><div class="status">${esc(status)}</div></div>
+      <div><div class="bar"><i style="width:${(100 * p.agents) / maxCount}%;background:${podColor(p.name)}"></i></div>
+        <div class="count">${p.agents} agent${p.agents === 1 ? "" : "s"} in memory</div></div>
+      <div class="actions">
+        <button class="small" data-drain="${esc(p.name)}" ${down ? "disabled" : ""} title="Graceful: hands agents over live">Drain</button>
+        <button class="small danger" data-crash="${esc(p.name)}" ${down ? "disabled" : ""} title="Kill with no warning">Crash</button>
+      </div></div>`;
+  }).join("");
+  $("legend").innerHTML = s.pods.filter((p) => p.on_ring).map((p) =>
+    `<span class="chip"><span class="sw" style="background:${podColor(p.name)}"></span>${esc(p.name)}</span>`).join("") +
+    `<span class="chip"><span class="sw" style="background:${state.css.orphan}"></span>pod down</span>`;
+  renderRebalance(s.last_rebalance);
+}
+function renderRebalance(r) {
+  if (!r) return;
+  const what = [...r.added.map((n) => `${n} joined`), ...r.removed.map((n) => `${n} left`)].join(", ");
+  const pct = (x) => (r.agents ? Math.round((100 * x) / r.agents) : 0);
+  $("rebalance").innerHTML = `
+    <p class="rebalance-title cond">${esc(what)} · ${r.pods_before} → ${r.pods_after} pods</p>
+    <p class="muted">${r.agents} agents · settled in ${r.ms} ms</p>
+    <div class="compare">
+      <div class="cmp-row"><span>Consistent hash ring</span><div class="track"><i style="width:${pct(r.moved)}%;background:var(--s2)"></i></div><b>${r.moved} · ${pct(r.moved)}%</b></div>
+      <div class="cmp-row"><span>Naive hash % N</span><div class="track"><i style="width:${pct(r.moved_modulo)}%;background:var(--s6)"></i></div><b>${r.moved_modulo} · ${pct(r.moved_modulo)}%</b></div>
+    </div>
+    <p class="muted">${r.handoffs} handed over live, ${r.restores} restored from snapshots${r.lost_ticks ? `, <b style="color:var(--danger)">${r.lost_ticks} ticks of memories lost</b>` : ", nothing forgotten"}.</p>`;
+}
+
+// ---------- activity feed ----------
+function visible(e) {
+  if (state.filter === "all") return true;
+  if (state.filter === "talk") return TALK.has(e.kind);
+  return !TALK.has(e.kind) && e.kind !== "walk";
+}
+function addEvent(e, live) {
+  state.events.push(e);
+  if (live && e.kind === "chat" && e.src && e.dst) {
+    state.lines.push({ src: e.src, dst: e.dst, cross: e.cross, t: performance.now() });
+    const said = /: "([^"]*)"/.exec(e.text);
+    if (said) state.bubbles.push({ id: e.src, text: said[1], t: performance.now() });
+  }
+  if (live && e.kind === "visitor" && e.agent) {
+    const said = /— "([^"]*)"/.exec(e.text);
+    if (said) state.bubbles.push({ id: e.agent, text: said[1], t: performance.now() });
+  }
+  if (live && (e.kind === "rebalance" || e.kind === "amnesia") && state.selected) refreshInspector();
+  if (visible(e)) prependEvent(e);
+}
+function prependEvent(e) {
+  const li = document.createElement("li");
+  li.className = e.kind;
+  const t = new Date(e.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  let tags = "";
+  if (e.kind === "chat") tags = `<span class="podtag" style="background:${podColor(e.from_pod)}">${esc(e.from_pod)}</span>` +
+    (e.cross ? `→ <span class="podtag" style="background:${podColor(e.to_pod)}">${esc(e.to_pod)}</span>` : "");
+  else if (e.pod) tags = `<span class="podtag" style="background:${podColor(e.pod)}">${esc(e.pod)}</span>`;
+  li.innerHTML = `<span class="ic">${ICON[e.kind] || "•"}</span><span>${tags}${esc(e.text)}${e.cross ? '<span class="cross">cross-pod</span>' : ""}</span><time>${t}</time>`;
+  const feed = $("feed");
+  feed.prepend(li);
+  while (feed.children.length > 120) feed.lastChild.remove();
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  state.filter = b.dataset.filter;
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  $("feed").innerHTML = "";
+  state.events.filter(visible).slice(-120).forEach(prependEvent);
+}));
+
+// ---------- actions ----------
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+$("add-pod").onclick = () => api("POST", "/api/pods", {}).catch(alert);
+$("spawn").onclick = () => api("POST", "/api/agents", { count: 10 }).catch(alert);
+$("pods").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.drain) api("DELETE", `/api/pods/${b.dataset.drain}`).catch(alert);
+  if (b.dataset.crash) api("POST", `/api/pods/${b.dataset.crash}/crash`).catch(alert);
+  b.disabled = true;
+});
+
+// ---------- inspector ----------
+const VISITORS = ["Sam", "Robin", "Alex", "Jo", "Kit", "Max", "Noa", "Ren"];
+const me = localStorage.visitor || (localStorage.visitor = VISITORS[Math.floor(Math.random() * VISITORS.length)]);
+let inspectorTimer = null;
+function openInspector(id) {
+  state.selected = id; drawRingAgents();
+  const name = esc(state.roster[id]?.name || id);
+  $("inspector").classList.add("open");
+  // The chat form is built once; only the sections around it refresh, so typing is never interrupted.
+  $("inspector").innerHTML = `
+    <div id="ins-top"><p class="muted">Asking the ring where ${name} lives…</p></div>
+    <div class="ins-section"><h4>Talk to ${name}</h4>
+      <form class="talk" id="talk"><input id="talk-input" placeholder="Say something as ${esc(me)}…" maxlength="200" autocomplete="off"><button class="primary">Send</button></form>
+      <div id="reply"></div></div>
+    <div id="ins-rest"></div>`;
+  $("talk").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("talk-input").value.trim(); if (!text) return;
+    $("talk-input").value = "";
+    $("reply").innerHTML = `<div class="reply muted">…</div>`;
+    try {
+      const r = await api("POST", `/api/agents/${id}/chat`, { visitor: me, text });
+      if (id !== state.selected) return;
+      $("reply").innerHTML = `<div class="reply">${esc(r.reply)}<small>answered by <b style="color:${podColor(r.pod)}">${esc(r.pod)}</b> via the hash ring · brain: ${esc(r.brain)}</small></div>`;
+      refreshInspector();
+    } catch (err) { $("reply").innerHTML = `<div class="reply">${esc(err.message)}</div>`; }
+  };
+  refreshInspector();
+  clearInterval(inspectorTimer); inspectorTimer = setInterval(refreshInspector, 2000);
+}
+function closeInspector() {
+  state.selected = null; clearInterval(inspectorTimer); $("inspector").classList.remove("open"); drawRingAgents();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeInspector(); });
+async function refreshInspector() {
+  const id = state.selected; if (!id) return;
+  let data;
+  try { data = await api("GET", `/api/agents/${id}`); }
+  catch (err) { const w = document.querySelector("#ins-top .where-status"); if (w) w.textContent = `· moving between pods… (${err.message})`; return; }
+  if (id !== state.selected) return;
+  const a = data.agent;
+  const homes = a.homes.map((h, i) => `${i ? '<span class="arrow">→</span>' : ""}<span><span class="pill" style="background:${podColor(h.pod)}">${esc(h.pod)}</span><span class="how">${esc(h.how)}</span></span>`).join("");
+  const friends = Object.values(a.friends).sort((x, y) => y.score - x.score).slice(0, 8)
+    .map((f) => `<span>${f.score > 0 ? "♥" : f.score < 0 ? "✕" : "·"} ${esc(f.name)} ${f.score > 0 ? "+" : ""}${f.score}</span>`).join("") || '<span class="muted">nobody yet</span>';
+  $("ins-top").innerHTML = `
+    <div class="ins-head"><div class="avatar">${a.emoji}</div>
+      <div><h3>${esc(a.name)}</h3><p>${esc(data.persona)}</p></div>
+      <button class="ins-close small" onclick="closeInspector()" aria-label="Close">✕</button></div>
+    <div class="ins-section"><h4>Where its memory lives</h4>
+      <div class="where"><span class="pill" style="background:${podColor(data.pod)}">${esc(data.pod)}</span>
+        <span>slot ${data.slot} of ${state.ring.slots}</span><span class="muted where-status">· ${a.ticks} ticks old · feeling ${esc(data.mood)}</span></div></div>
+    <div class="ins-section"><h4>Homes so far</h4><div class="homes">${homes}</div></div>
+    <div class="ins-section"><h4>Needs</h4><div class="needs">${Object.entries(a.needs).map(([k, v]) =>
+      `<span>${k}</span><div class="track"><i style="width:${v}%"></i></div><span>${Math.round(v)}</span>`).join("")}</div></div>`;
+  $("ins-rest").innerHTML = `
+    <div class="ins-section"><h4>Friends</h4><div class="friends">${friends}</div></div>
+    <div class="ins-section"><h4>Memories (newest first)</h4><ul class="memories">${a.memories.slice().reverse().map((m) =>
+      `<li class="${m.kind}"><span class="kind">${esc(m.kind)}</span>${esc(m.text)}</li>`).join("")}</ul></div>`;
+}
+
+connect();
+</script>
+</body>
+</html>
