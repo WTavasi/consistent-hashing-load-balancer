@@ -5,6 +5,11 @@ several server replicas using a **consistent hash ring**. Replicas run as
 Docker containers, can be added or removed through a small REST API, and are
 automatically replaced when they stop responding to heartbeats.
 
+> **New: [AgentHive](agenthive/README.md)** puts this hash ring to real use: a town
+> of AI agents whose memories live on Kubernetes pods picked by the ring, with
+> live hand-offs, crash recovery from snapshots, autoscaling and a dashboard to
+> watch it all.
+
 ## Features
 
 - 512-slot consistent hash ring with 9 virtual replicas per server

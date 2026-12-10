@@ -1,0 +1,35 @@
+# Optional: run a small open model in the cluster and let agents talk with it.
+#   kubectl apply -f agenthive/k8s/addons/ollama.yaml
+#   kubectl -n agenthive exec deploy/ollama -- ollama pull llama3.2:1b
+#   kubectl -n agenthive patch configmap agenthive -p '{"data":{"brain":"ollama"}}'
+#   kubectl -n agenthive rollout restart statefulset/hive
+# It runs on CPU, so expect replies in seconds. The hive pods fall back to the
+# rule brain whenever the model is busy or slow, so the town never stalls.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: agenthive
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: ollama}
+  template:
+    metadata:
+      labels: {app: ollama}
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:latest
+          ports: [{containerPort: 11434}]
+          resources:
+            requests: {cpu: 500m, memory: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: agenthive
+spec:
+  selector: {app: ollama}
+  ports: [{port: 11434, targetPort: 11434}]

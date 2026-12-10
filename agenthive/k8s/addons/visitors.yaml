@@ -1,0 +1,24 @@
+# A crowd of visitors chatting with agents through the router, from inside the cluster.
+#   kubectl apply -f agenthive/k8s/addons/visitors.yaml      # start
+#   kubectl -n agenthive logs -f deploy/visitors              # watch which pods answer
+#   kubectl -n agenthive delete deploy/visitors               # stop
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visitors
+  namespace: agenthive
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: visitors}
+  template:
+    metadata:
+      labels: {app: visitors}
+    spec:
+      containers:
+        - name: visitors
+          image: agenthive:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agenthive.visitors", "--router", "http://router:8080", "--rps", "60"]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}

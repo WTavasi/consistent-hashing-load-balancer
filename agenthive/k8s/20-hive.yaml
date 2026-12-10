@@ -1,0 +1,78 @@
+# The hive pods. A StatefulSet gives them stable names (hive-0, hive-1, ...),
+# and the router uses the pod name as the node name on the hash ring. So when
+# hive-1 is deleted and recreated, it lands on exactly the same ring slots and
+# its old agents come back to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive
+  namespace: agenthive
+spec:
+  clusterIP: None            # headless: every pod gets its own DNS name
+  selector: {app: hive}
+  ports: [{name: http, port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hive
+  namespace: agenthive
+spec:
+  serviceName: hive
+  replicas: 3
+  podManagementPolicy: Parallel   # start and stop pods at the same time, not one by one
+  selector:
+    matchLabels: {app: hive}
+  template:
+    metadata:
+      labels: {app: hive}
+    spec:
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: hive}
+      containers:
+        - name: hive
+          image: agenthive:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agenthive.hive"]
+          ports: [{name: http, containerPort: 8000}]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: REDIS_URL, value: "redis://redis:6379/0"}
+            - {name: ROUTER_URL, value: "http://router:8080"}
+            - {name: THINK_MS, value: "15"}
+            - {name: BRAIN, valueFrom: {configMapKeyRef: {name: agenthive, key: brain, optional: true}}}
+            - name: ANTHROPIC_API_KEY
+              valueFrom: {secretKeyRef: {name: anthropic, key: api-key, optional: true}}
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          lifecycle:
+            # On scale-down Kubernetes calls this first. The pod stops taking agents,
+            # snapshots everyone, and waits (up to 15 s) for the router to hand them
+            # to their new owners. Only then does it get SIGTERM.
+            preStop:
+              httpGet: {path: "/internal/drain?wait=15", port: http}
+---
+# Never let voluntary disruptions (node drains, upgrades) take more than one hive pod at once.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hive
+  namespace: agenthive
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: hive}

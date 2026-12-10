@@ -1,0 +1,29 @@
+# Autoscale hive pods on CPU. Visitor chats burn a little CPU on the pod that
+# owns the agent (THINK_MS), so `make visitors` drives this up. Every scale
+# event changes the ring, and the dashboard shows how few agents had to move.
+#
+# Needs metrics-server (`make metrics-server`). While this HPA exists it owns
+# the replica count, so the dashboard's Add / Drain buttons get overridden.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hive
+  namespace: agenthive
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: hive
+  minReplicas: 3
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 50}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60
+      policies: [{type: Pods, value: 1, periodSeconds: 30}]
+    scaleUp:
+      policies: [{type: Pods, value: 2, periodSeconds: 20}]

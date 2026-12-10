@@ -1,0 +1,44 @@
+# Docker mode: Redis + the router. The router starts the hive pods itself as
+# sibling containers through the Docker socket (the same trick the original
+# load balancer uses), so Add / Drain / Crash on the dashboard work for real.
+#
+#   docker compose -f agenthive/docker-compose.yml up --build
+#   open http://localhost:8080
+#
+# Hive containers are removed when the router stops. If one is left over:
+#   docker rm -f $(docker ps -aq --filter label=agenthive.role=hive)
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: agenthive-redis
+    networks: [agenthive]
+
+  router:
+    build:
+      context: ..
+      dockerfile: agenthive/Dockerfile
+    image: agenthive:latest
+    container_name: agenthive-router
+    hostname: router
+    user: root   # needs the Docker socket to start hive containers
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      MEMBERSHIP: docker
+      HIVE_IMAGE: agenthive:latest
+      DOCKER_NETWORK: agenthive
+      REDIS_URL: redis://redis:6379/0
+      ROUTER_URL: http://router:8080
+      INITIAL_PODS: 3
+      SEED_AGENTS: 48
+      BRAIN: ${BRAIN:-rules}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on: [redis]
+    stop_grace_period: 30s
+    networks: [agenthive]
+
+networks:
+  agenthive:
+    name: agenthive
